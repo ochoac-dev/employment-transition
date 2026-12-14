@@ -4,8 +4,8 @@ Verified December 14, 2026.
 
 - Private Site: https://employment-transition-workspace.jack-o-might-3179.chatgpt.site
 - Site project: `appgprj_6b20687a22008191827da550cba861c3`
-- Published runtime source: `b0489f03bbadd946f2aa51e0064c5bcb82b6cc8a`
-- Deployment: `appgdep_6b206b818fdc81919f39e6498b7a4838` — succeeded, MCP enabled.
+- Published runtime source: `75d0e054f2edbb309ba64722c34c5e2c3944b6c2`
+- Deployment: `appgdep_6b206ca7668c819180d92b9429d46d08` — succeeded, MCP enabled.
 - Access: owner-only custom policy; no additional users or groups. Anonymous agent requests return HTTP 401.
 - ChatGPT plugin: `plugin_asdk_app_sites_4de14a99d77c8191b5b9e723e4533057` — installed. New tools may require a new chat to appear in a previously opened conversation.
 - Agent service endpoint: `/agent/mcp`. Authenticated tool discovery and a real initial setup-needed status write/readback passed. The native plugin uses `/mcp`; the platform MCP OAuth gateway does not accept the service bypass header at that path.
