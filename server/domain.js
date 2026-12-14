@@ -58,7 +58,7 @@ export async function callTool(store,name,args,instructions) {
     const data=doc.data;
     if(args.status!=='blocked') data.issues[args.date]=roles;
     data.runs[args.date]={status:args.status,summary:bounded(args.summary,5000),resumeUpdatedAt:args.resumeUpdatedAt,finishedAt:new Date().toISOString()};
-    return store.write('shortlist',data,args.expectedRevision);
+    return store.write('shortlist',data,args.expectedRevision,{key:'profile',revision:args.expectedProfileRevision});
   }
   throw new Error('Unknown tool.');
 }

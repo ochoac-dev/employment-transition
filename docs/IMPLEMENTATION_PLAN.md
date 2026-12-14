@@ -42,3 +42,9 @@ Build this repository into an owner-private ChatGPT Site connected to ChatGPT/Co
 - Monday timing, enabled/paused state, no-resume behavior, and retry behavior are documented and verified to the extent available.
 - No resume, workspace backup, service token, or private financial assumptions are committed.
 - ChatGPT/Codex and Claude setup steps clearly distinguish working connections from user steps still required.
+
+## Implementation checkpoint — December 14, 2026
+
+The private Site, shared storage, resume/preferences screen, MCP operations, Claude-compatible bridge and repository instructions have been implemented. Private publication succeeded. Service tool discovery and a real setup-needed outcome write/readback passed. Eleven automated tests and local PDF/DOCX upload checks passed. The hosted Monday schedule is enabled, with its first run on December 21 at 9:00 a.m. Pacific.
+
+The owner still needs to sign in and save a real resume/preferences. The first actual job research and first scheduled cloud execution have not occurred. Claude application setup is documented and remains user-controlled. See DEPLOYMENT.md for exact verification limits and IDs.

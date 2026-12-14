@@ -71,7 +71,7 @@ function toast(message) {
   noticeTimer = setTimeout(()=>$('#notice').textContent='', 4200);
 }
 let hosted=false, revision=0, profileRevision=0, profile=null, syncing=false, syncBlocked=false;
-let saveQueue=Promise.resolve();
+let saveQueue=Promise.resolve(),pendingWrites=0;
 const syncStatus=message=>{ $('#sync-status').textContent=message; };
 async function api(path,options={}) {
   const response=await fetch(path,{cache:'no-store',...options});
@@ -84,14 +84,14 @@ function save(message) {
   try {localStorage.setItem(KEY,JSON.stringify(snapshot)); storageIssue=false;} catch {storageIssue=true;}
   if(!hosted) {if(message) toast(message);return;}
   if(syncBlocked) {syncStatus('Not synced · download backup, then reload');return;}
-  syncing=true;syncStatus('Saving…');
+  pendingWrites++;syncing=true;syncStatus('Saving…');
   saveQueue=saveQueue.then(async()=>{
     if(syncBlocked) return;
     try {
       const result=await api('/api/plan',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({data:snapshot,expectedRevision:revision})});
       revision=result.revision;syncStatus('Saved to private workspace');if(message) toast(message);
     } catch(e) {syncBlocked=true;syncStatus('Not synced · download backup, then reload');toast(e.message);}
-  }).finally(()=>{syncing=false;});
+  }).finally(()=>{pendingWrites--;syncing=pendingWrites>0;});
 }
 async function startWorkspace() {
   try {
