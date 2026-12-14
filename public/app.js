@@ -1,8 +1,10 @@
+import { initial, validate, isDate } from './schema.js';
 
 'use strict';
 
 const KEY = 'employment-transition-starter-v1';
 const sections = [
+  ['search-setup', 'Resume & search setup', '<path d="M6 3h9l4 4v14H6zM9 12h7m-7 4h7"/>'],
   ['overview', 'Weekly review', '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>'],
   ['schedule', 'Weekly schedule', '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>'],
   ['income', 'Income continuity', '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M5 12h1m12 0h1"/>'],
@@ -16,19 +18,6 @@ const areas = {contract:'Current contract', teaching:'Teaching', studio:'Studio 
 const allocation = Object.keys(areas).slice(0, 5);
 const levels = ['Tentative', 'Planned', 'Confirmed'];
 const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
-const initial = {
-  version: 1,
-  income: {low:null, high:null, rate:null, netRate:null, runwayLow:null, runwayHigh:null, floor:null, teaching:null, reserve:null, invoice:null, invoiceDate:'', deadline:''},
-  jobs: [],
-  contracts: [],
-  weeks: {}, external:'',
-  templates: {
-    post: 'I’m open to contract work in [your field].\n\nI can help with [services]. Recent work includes [relevant example].\n\nIf your team needs help shipping a site, prototyping an experience, or improving a creative workflow, send me a message. I’d be happy to hear what you’re working on.\n\nPortfolio: [link]',
-    linkedin: 'Hey [name], hope you’ve been well. I’m taking on contract projects and thought of you because [shared connection or relevant project]. I can help with [specific need], particularly [relevant example]. If that’s on your radar, I’d love to catch up and hear what you’re working on.\n\n[Your name]',
-    followup: 'Hey [name], I wanted to follow up on [specific project or conversation]. If the timing still works, I can send over a short scope for [deliverable]. Happy to reconnect when it’s useful.\n\n[Your name]',
-    proposal: 'Hi [name],\n\nBased on our conversation, I can help [team] achieve [outcome] by delivering [deliverables].\n\nScope: [included work, revisions, handoff, and exclusions]\nTimeline: [start, milestones, review dates, and dependencies]\nFee and payment: [project fee or hourly cap, deposit or invoicing schedule, and due dates]\nAvailability: [hours per week and earliest start]\n\nIf this fits, let’s confirm the scope, schedule, and payment terms before kickoff.\n\n[Your name]\n[Studio or business]\n[Portfolio link]',
-  }
-};
 const templateTitles = {post:'LinkedIn availability post', linkedin:'LinkedIn warm outreach', followup:'Follow-up message', proposal:'Project proposal'};
 const stages = {jobs:['Researching','Preparing','Applied','Interviewing','Offer','Closed'],contracts:['Lead','Contacted','Discovery','Proposal sent','Booked','Closed']};
 const trackLabels = {jobs:'Full-time',contracts:'Freelance'};
@@ -81,16 +70,50 @@ function toast(message) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(()=>$('#notice').textContent='', 4200);
 }
-function save(message) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(state));
-    storageIssue = false;
-    if(message) toast(message);
-  } catch {
-    storageIssue = true;
-    toast('This browser could not save changes. Download a backup to keep them.');
-  }
+let hosted=false, revision=0, profileRevision=0, profile=null, syncing=false, syncBlocked=false;
+let saveQueue=Promise.resolve();
+const syncStatus=message=>{ $('#sync-status').textContent=message; };
+async function api(path,options={}) {
+  const response=await fetch(path,{cache:'no-store',...options});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error??'Workspace request failed.');
+  return data;
 }
+function save(message) {
+  const snapshot=structuredClone(state);
+  try {localStorage.setItem(KEY,JSON.stringify(snapshot)); storageIssue=false;} catch {storageIssue=true;}
+  if(!hosted) {if(message) toast(message);return;}
+  if(syncBlocked) {syncStatus('Not synced · download backup, then reload');return;}
+  syncing=true;syncStatus('Saving…');
+  saveQueue=saveQueue.then(async()=>{
+    if(syncBlocked) return;
+    try {
+      const result=await api('/api/plan',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({data:snapshot,expectedRevision:revision})});
+      revision=result.revision;syncStatus('Saved to private workspace');if(message) toast(message);
+    } catch(e) {syncBlocked=true;syncStatus('Not synced · download backup, then reload');toast(e.message);}
+  }).finally(()=>{syncing=false;});
+}
+async function startWorkspace() {
+  try {
+    const response=await fetch('/api/plan',{cache:'no-store'});
+    if(response.status===404 && !location.hostname.endsWith('.chatgpt.site')) {syncStatus('Local browser only');routing();return;}
+    if(!response.ok) throw new Error('Could not load private workspace. Sign in or reload to retry.');
+    const doc=await response.json();state=validate(doc.data);revision=doc.revision;hosted=true;
+    const setup=await api('/api/profile');profile=setup.data;profileRevision=setup.revision;
+    syncStatus('Private workspace connected');routing();
+  } catch(e) { syncStatus('Connection unavailable');main.textContent=e.message; }
+}
+async function refreshWorkspace() {
+  if(!hosted||syncing||syncBlocked||dialog.open||current==='search-setup'||['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)) return;
+  try {
+    const doc=await api('/api/plan');
+    if(doc.revision!==revision) {state=validate(doc.data);revision=doc.revision;render();syncStatus('Updated from private workspace');}
+    if(current==='shortlist') await loadShortlist(shortlist.date);
+  } catch {syncStatus('Connection unavailable · retrying');}
+}
+setInterval(refreshWorkspace,15000);
+window.addEventListener('focus',refreshWorkspace);
+window.addEventListener('beforeunload',event=>{if(syncing||syncBlocked){event.preventDefault();event.returnValue='';}});
 function safeLink(value) {
   try {
     const url = new URL(value);
@@ -261,16 +284,18 @@ function renderTemplates() {
     button('Copy draft','copy-template','compact',withId(key)))).join('')}</div>`;
 }
 
-const shortlistCategories = {teaching:'Teaching',creative:'Creative Technology',web:'Web Development'};
-const shortlist = {date:'',dates:[],issue:null,filter:'all',status:'idle'};
+const shortlistCategories = {teaching:'Teaching',creative:'Creative Technology',web:'Web Development',other:'Other roles'};
+const shortlist = {date:'',dates:[],issue:null,filter:'all',status:'idle',runs:{}};
 async function loadShortlist(date='') {
   shortlist.date=date;
   shortlist.status='loading';
   if(current==='shortlist') render();
   try {
-    const response=await fetch('./shortlist.json');
+    const response=await fetch('./shortlist.json',{cache:'no-store'});
     if(!response.ok) throw new Error('Unable to load shortlist');
-    const {issues}=await response.json();
+    const data=await response.json();
+    const {issues}=data;
+    shortlist.runs=data.runs??{};
     const dates=Object.keys(issues).filter(key=>key && isDate(key)).sort().reverse();
     const selectedDate=date || dates[0];
     if(shortlist.date!==date) return;
@@ -317,21 +342,25 @@ function shortlistCard(role,index) {
     ${details?`<p class="muted small record-meta">${details}</p>`:''}
     ${role.deadline?`<p class="small record-meta"><strong>Deadline</strong> ${escapeHTML(role.deadline)}</p>`:''}
     <p class="section-gap">${escapeHTML(role.fit)}</p>
+    ${role.qualificationsToConfirm?`<p class="small"><strong>Confirm</strong> ${escapeHTML(role.qualificationsToConfirm)}</p>`:''}
+    ${role.verifiedAt?`<p class="small muted">Verified ${escapeHTML(role.verifiedAt)}</p>`:''}
     <p class="small"><strong>Next step</strong> ${escapeHTML(role.next)}</p>
     <div class="inline section-gap">${href?`<a class="button subtle compact" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer">View posting</a>`:''}${button(existing?'Open tracked application':'Track application','shortlist-role','compact',withId(index))}</div></article>`;
 }
 function renderShortlist() {
-  const heading=title('Job shortlist','Browse curated openings for teaching, creative technology, and web development.',navLink('Application tracker','jobs'));
+  const heading=title('Job shortlist','Review verified openings matched to your active resume and preferences.',navLink('Application tracker','jobs'));
   const controls=`<div class="shortlist-controls">
     ${select('Category','shortlist-category',[['all','All categories'],...Object.entries(shortlistCategories)],shortlist.filter)}
     ${select('Issue date','shortlist-date',[['','Latest issue'],...shortlist.dates.map(d=>[d,d])],shortlist.date)}
     </div>`;
   if(shortlist.status==='idle'||shortlist.status==='loading') return heading+controls+'<p class="card" role="status">Loading the shortlist…</p>';
   if(shortlist.status==='error') return heading+controls+section('Shortlist unavailable','<p>Try loading this issue again.</p>',button('Retry','shortlist-retry','compact'));
-  if(!shortlist.issue) return heading+controls+'<p class="card">No shortlist has been added for this date.</p>';
+  const latestRun=Object.entries(shortlist.runs).sort(([a],[b])=>b.localeCompare(a))[0];
+  const runNotice=latestRun?'<p class="card" role="status"><strong>Last search · '+escapeHTML(latestRun[0])+' · '+escapeHTML(latestRun[1].status)+'</strong><br>'+escapeHTML(latestRun[1].summary)+'</p>':'';
+  if(!shortlist.issue) return heading+controls+runNotice+'<p class="card">No shortlist has been added yet. Save your resume and preferences in Resume &amp; search setup.</p>';
   const {issue}=shortlist;
   const groups=Object.entries(shortlistCategories).filter(([key])=>shortlist.filter==='all'||shortlist.filter===key);
-  return heading+controls
+  return heading+controls+runNotice
     +`<p class="small muted" role="status">Issue dated ${escapeHTML(issue.date)}. Check the employer posting before applying.</p>`
     +groups.map(([key,label])=>{
       const rows=issue.roles.map((role,index)=>[role,index]).filter(([role])=>role.category===key);
@@ -341,7 +370,48 @@ function renderShortlist() {
 }
 
 
-const views = {shortlist:renderShortlist,overview:renderOverview,schedule:renderSchedule,income:renderIncome,jobs:()=>renderPipeline('jobs'),contracts:()=>renderPipeline('contracts'),decision:renderDecision,templates:renderTemplates};
+function renderSearchSetup() {
+  if(!hosted||!profile) return title('Resume & search setup','Connect the private hosted workspace to save a resume and enable weekly searches.')+'<p class="card">This local static preview stores planner data in this browser. Resume-based weekly searches use the private ChatGPT Site.</p>';
+  const p=profile.preferences,r=profile.resume;
+  return title('Resume & search setup','Monday job searches use your saved resume and required preferences.')+
+    '<section class="card stack"><h2>Active resume</h2><p>Upload PDF, DOCX, TXT or Markdown (up to 5 MB). Review and correct the extracted text before saving. Only the text is stored privately; the original file stays on your device. Scanned PDFs need pasted text.</p><label class="field"><span>Resume file</span><input id="resume-file" type="file" accept=".pdf,.docx,.txt,.md"></label>'+field('Resume name','resume-name',r?.name,'text','id="resume-name" maxlength="200"')+
+    textarea('Resume text · review before saving','resume-text',r?.text,'id="resume-text" rows="12" maxlength="100000"')+
+    button('Clear resume','clear-resume','subtle')+'<h2>Job preferences</h2><div class="grid two">'+
+    field('Target roles','roles',p.roles)+field('Location / remote rules','location',p.location)+field('Employment type','employment',p.employment)+field('Compensation requirements','compensation',p.compensation)+'</div>'+
+    textarea('Required qualifications or constraints','required',p.required)+textarea('Preferred qualities','preferred',p.preferred)+textarea('Exclude these roles or employers','excluded',p.excluded)+textarea('Other search notes','notes',p.notes)+
+    '<label><input id="search-enabled" type="checkbox" '+(profile.searchEnabled?'checked':'')+'> Enable resume-based searches</label><p class="muted">Weekly timing: Mondays, 9:00 a.m. Pacific. This preference controls whether the agent searches; schedule creation and timing are managed through chat.</p>'+button('Save resume & search preferences','save-profile','primary')+'</section>';
+}
+async function saveProfile() {
+  const el=document.querySelector('[data-act="save-profile"]');if(el.disabled)return;el.disabled=true;
+  try {
+    const text=$('#resume-text').value.trim(),previous=profile.resume;
+    const next={resume:text?{name:$('#resume-name').value.trim()||'My resume',text,updatedAt:text===previous?.text?previous.updatedAt:new Date().toISOString()}:null,preferences:Object.fromEntries(['roles','location','employment','compensation','required','preferred','excluded','notes'].map(k=>[k,document.querySelector('[name="'+k+'"]').value.trim()])),searchEnabled:$('#search-enabled').checked};
+    const doc=await api('/api/profile',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({data:next,expectedRevision:profileRevision})});
+    profile=doc.data;profileRevision=doc.revision;toast('Resume and preferences saved privately.');syncStatus('Search setup saved');
+  } catch(e) {toast(e.message+' Reload before retrying if the setup changed elsewhere.');}finally{el.disabled=false;}
+}
+async function extractResume(file) {
+  try {
+    if(file.size>5000000) throw new Error('Choose a resume smaller than 5 MB.');
+    let text='';const extension=file.name.split('.').pop().toLowerCase();
+    if(['txt','md'].includes(extension)) text=await file.text();
+    else if(extension==='pdf') {
+      const pdfjs=await import('./vendor/pdf.mjs');pdfjs.GlobalWorkerOptions.workerSrc='./vendor/pdf.worker.mjs';
+      const pdf=await pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false}).promise;
+      try {if(pdf.numPages>30) throw new Error('Choose a resume with 30 pages or fewer.');
+      for(let n=1;n<=pdf.numPages;n++) {const page=await pdf.getPage(n);const content=await page.getTextContent();text+=content.items.map(item=>item.str+(item.hasEOL?'\n':' ')).join('')+'\n';}}
+      finally {await pdf.destroy();}
+    } else if(extension==='docx') {
+      if(!window.mammoth) await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='./vendor/mammoth.js';script.onload=resolve;script.onerror=reject;document.head.append(script);});
+      text=(await window.mammoth.extractRawText({arrayBuffer:await file.arrayBuffer()})).value;
+    } else throw new Error('Use PDF, DOCX, TXT or Markdown.');
+    if(!text.trim()) throw new Error('No readable text found. Paste the resume text below.');
+    if(text.length>100000) throw new Error('Resume text exceeds 100,000 characters.');
+    $('#resume-text').value=text.trim();$('#resume-name').value=file.name;toast('Review the extracted text, then save your setup.');
+  }catch(e){toast(e.message||'Could not read this file. Paste the resume text instead.');}
+}
+
+const views = {'search-setup':renderSearchSetup,shortlist:renderShortlist,overview:renderOverview,schedule:renderSchedule,income:renderIncome,jobs:()=>renderPipeline('jobs'),contracts:()=>renderPipeline('contracts'),decision:renderDecision,templates:renderTemplates};
 function render() {
   $('#nav').innerHTML=sections.map(([key,label,icon])=>`<a href="#${key}" ${current===key?'aria-current="page"':''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon}</svg>${label}</a>`).join('');
   $('#crumb').textContent = 'Transition Plan / '+sectionsById[current];
@@ -446,41 +516,13 @@ function recordEditor(track,id,lead) {
 }
 
 
-function isDate(value) {
-  return value==='' || (typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(date(value).valueOf()) && asKey(date(value))===value);
-}
-function validate(data) {
-  function requireValid(ok) {
-    if(!ok) throw new Error('This file is not a valid transition workspace backup.');
-  }
-  const obj = x=>x !== null && typeof x==='object' && !Array.isArray(x);
-  const isText = x=>typeof x==='string';
-  const nullable = (x,max=1000000)=>x===null || (Number.isFinite(x)&&x>=0&&x<=max);
-  const strings = (x, keys)=>keys.every(k=>isText(x[k]));
-  const list = (x,check)=>Array.isArray(x) && x.every(item=>obj(item)&&isText(item.id)&&check(item)) && new Set(x.map(i=>i.id)).size===x.length;
-  requireValid(obj(data)&&data.version===1&&obj(data.income)&&obj(data.weeks)&&obj(data.templates)&&isText(data.external));
-  const i=data.income;
-  i.netRate ??= null;
-  requireValid(['low','high','rate','netRate','runwayLow','runwayHigh','floor','teaching','reserve','invoice'].every(k=>nullable(i[k])) && isDate(i.invoiceDate) && isDate(i.deadline));
-  requireValid(strings(data.templates,Object.keys(templateTitles)));
-  for(const track of Object.keys(stages)) {
-    requireValid(list(data[track], r=>strings(r,['title','org','contact','terms','url','next','notes'])&&stages[track].includes(r.stage)&&[r.touch,r.due,r.start].every(isDate)));
-  }
-  for(const [key,w] of Object.entries(data.weeks)) {
-    requireValid(key && isDate(key) && monday(key)===key && obj(w) && strings(w,['notes','decision']));
-    requireValid(['booked','limit','bridgeTarget','jobMinimum'].every(k=>nullable(w[k],168)));
-    requireValid(list(w.actions,a=>strings(a,['title','lane'])&&isDate(a.date)&&typeof a.done==='boolean'));
-    requireValid(list(w.blocks,b=>isText(b.title)&&isText(b.start)&&/^(\d{2}:\d{2})?$/.test(b.start)&&Number.isInteger(b.day)&&b.day>=0&&b.day<7&&Object.hasOwn(areas,b.area)&&levels.includes(b.level)&&nullable(b.minutes,1440)));
-  }
-  return data;
-}
 function showBackup() {
   if(dialog.open) dialog.close();
   dialog.innerHTML=`<div class="section-head"><h2 id="dialog-title">Data &amp; backup</h2>${button('Close','close','subtle compact')}</div>
-    <p>Changes are saved in this browser. Download a backup to keep a copy or move your plan to another device.</p>
+    <p>${hosted?'Planner changes sync to your private workspace.':'Changes are saved in this browser.'} Download a planner backup before restoring data. Resume and search settings are managed separately in Resume &amp; search setup.</p>
     <div class="stack section-gap"><div>${button('Download backup','export','primary')}</div>
     <label class="field"><span>Restore from a backup</span><input id="import-file" type="file" accept=".json,application/json"></label>
-    <p class="muted small">Restoring replaces the workspace data in this browser.</p><p class="muted small" id="import-error" role="alert" hidden></p></div>`;
+    <p class="muted small">Restoring replaces this planner, including its hosted copy when connected. It does not replace your resume or shortlists.</p><p class="muted small" id="import-error" role="alert" hidden></p></div>`;
   dialog.showModal();
 }
 function download() {
@@ -520,6 +562,8 @@ function changeWeek(next) {
   render();
 }
 const handlers={
+  'save-profile':saveProfile,
+  'clear-resume':()=>{ $('#resume-text').value='';$('#resume-name').value='';toast('Resume cleared from this form. Save setup to confirm.'); },
   prev:()=>changeWeek(addDays(weekKey,-7)),
   next:()=>changeWeek(addDays(weekKey,7)),
   today:()=>changeWeek(monday(today())),
@@ -577,6 +621,7 @@ document.addEventListener('submit',event=>{
 });
 document.addEventListener('change',event=>{
   const el=event.target;
+  if(el.id==='resume-file'&&el.files[0]) {extractResume(el.files[0]);return;}
   if(el.id==='week-date') {
     if(el.value && el.validity.valid) changeWeek(monday(el.value));
     return;
@@ -614,5 +659,5 @@ document.addEventListener('input',event=>{
   }
 });
 window.addEventListener('hashchange',()=>routing(true));
-routing();
+startWorkspace();
 

@@ -7,7 +7,7 @@
 <meta name="description" content="A weekly workspace for employment transitions.">
 <title>Employment Transition</title>
 <link rel="stylesheet" href="./style.css">
-<script src="./app.js" defer></script>
+<script type="module" src="./app.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to workspace</a>
@@ -17,7 +17,7 @@
   <nav id="nav" aria-label="Workspace sections"></nav>
 </aside>
 <div class="content">
-  <header class="top"><span id="crumb"></span><button class="subtle compact" data-act="backup">Data & backup</button></header>
+  <header class="top"><span id="crumb"></span><span id="sync-status" role="status">Connecting…</span><button class="subtle compact" data-act="backup">Data & backup</button></header>
   <main id="main" tabindex="-1"></main>
 </div>
 </div>

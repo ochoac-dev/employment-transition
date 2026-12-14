@@ -1,0 +1,23 @@
+{
+  "name": "employment-transition-starter",
+  "version": "1.0.0",
+  "description": "A browser-based workspace for weekly planning, income scenarios, job applications, contract leads, and outreach templates. Starts with empty financial assumptions, trackers, and schedules.",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --experimental-sqlite --test tests/*.test.mjs",
+    "dev": "node --experimental-sqlite scripts/dev.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "mammoth": "1.13.1",
+    "pdfjs-dist": "5.5.207"
+  },
+  "private": true,
+  "type": "module"
+}

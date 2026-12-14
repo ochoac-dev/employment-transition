@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import worker from '../dist/server/index.js';
+import {database} from './helpers.mjs';
+const request=(path,options={})=>new Request('https://example.chatgpt.site'+path,options);
+test('browser API requires identity and same-origin writes',async()=>{const env={DB:database()};assert.equal((await worker.fetch(request('/api/plan'),env)).status,401);assert.equal((await worker.fetch(request('/api/plan',{headers:{'oai-authenticated-user-id':'test'}}),env)).status,200);assert.equal((await worker.fetch(request('/api/plan',{method:'PUT',headers:{'oai-authenticated-user-id':'test','content-type':'application/json','origin':'https://evil.example'},body:'{}'}),env)).status,403);});
+test('Sites MCP discovery, read and validation errors use proper result shape',async()=>{const env={DB:database()};async function rpc(method,params){return (await worker.fetch(request('/mcp',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})}),env)).json();}assert.ok((await rpc('server/discover')).result.supportedVersions.includes('2026-07-28'));assert.equal((await rpc('tools/list')).result.tools.length,7);const result=await rpc('tools/call',{name:'read_search_setup',arguments:{}});assert.equal(JSON.parse(result.result.content[0].text).data.resume,null);assert.equal((await rpc('tools/call',{name:'save_workspace',arguments:{state:{},expectedRevision:0}})).result.isError,true);});

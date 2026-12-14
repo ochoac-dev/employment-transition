@@ -2,3 +2,11 @@
 .env
 .env.*
 transition-plan-*.json
+
+node_modules/
+dist/
+.wrangler/
+.sites-runtime/
+*.tar.gz
+
+server/generated-assets.js
