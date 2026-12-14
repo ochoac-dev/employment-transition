@@ -6,7 +6,7 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers}
 export default {async fetch(request,env) {
   const url=new URL(request.url),path=url.pathname;
   try {
-    if(path==='/mcp') {
+    if(path==='/mcp'||path==='/agent/mcp') {
       // Sites dispatch authenticates MCP callers and enforces the owner-private audience.
       // Do not publish this shared owner-workspace Worker publicly.
       if(request.method!=='POST') return json({error:'POST required'},405);

@@ -5,7 +5,7 @@ import readline from 'node:readline';
 const site=process.env.EMPLOYMENT_SITE_URL;
 const token=process.env.EMPLOYMENT_SITE_TOKEN;
 if(!site||!token) {process.stderr.write('Set EMPLOYMENT_SITE_URL and EMPLOYMENT_SITE_TOKEN privately.\n');process.exit(1);}
-const url=new URL('/mcp',site);
+const url=new URL('/agent/mcp',site);
 if(url.protocol!=='https:'||!url.hostname.endsWith('.chatgpt.site')) {process.stderr.write('Use the exact HTTPS ChatGPT Site origin.\n');process.exit(1);}
 async function dispatch(msg) {
   if(msg.id===undefined) return;
